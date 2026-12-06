@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+feature/*.pkl
+feature/*.npz
+saved_models/*.pt
+figure/confusion_*.png
