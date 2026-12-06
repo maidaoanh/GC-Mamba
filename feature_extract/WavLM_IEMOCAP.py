@@ -51,6 +51,9 @@ def main():
     videoIDs = pickle.load(open(DATA_PATH, 'rb'), encoding='latin1')[0]
     index = index_wavs(WAV_ROOT)
     print(f"{len(videoIDs)} dialogues, {len(index)} wav files found")
+    missing = [u for utterances in videoIDs.values() for u in utterances if u not in index]
+    if missing:
+        raise FileNotFoundError(f"{len(missing)} wav files not found under {WAV_ROOT}, e.g. {missing[:5]}")
 
     features = {}
     for dialogue, utterances in tqdm(videoIDs.items(), desc="IEMOCAP WavLM"):

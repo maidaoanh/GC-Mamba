@@ -140,7 +140,7 @@ def fine_tune(dialogues, encoder, pad_id, train_ids, val_ids):
     optimizer = torch.optim.AdamW(params, lr=LEARNING_RATE, weight_decay=0.01)
     steps = NUM_EPOCHS * (len(train_items) // (BATCH_SIZE * GRAD_ACCUM) + 1)
     scheduler = get_linear_schedule_with_warmup(optimizer, int(0.06 * steps), steps)
-    scaler = torch.cuda.amp.GradScaler(enabled=device.type == 'cuda')
+    scaler = torch.amp.GradScaler('cuda', enabled=device.type == 'cuda')
 
     best_wf1, best_state = -1, None
     for epoch in range(NUM_EPOCHS):
