@@ -13,8 +13,8 @@ from tqdm import tqdm
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-DATA_PATH = "feature/MELD_features_raw1.pkl"        # MMGCN pickle: dialogue -> utterance ids
-RAW_ROOT = "/kaggle/input/meld-dataset"             # MELD.Raw with train / dev / test mp4 files
+DATA_PATH = "feature/MELD_features_raw1.pkl"
+RAW_ROOT = "/kaggle/input/meld-dataset"
 OUTPUT_PATH = "feature/MELD_wavlm_l6_12.npz"
 MODEL_NAME = "microsoft/wavlm-large"
 FIRST_LAYER, LAST_LAYER = 6, 12
@@ -25,7 +25,6 @@ AUDIO_MODEL = AutoModel.from_pretrained(MODEL_NAME).to(device).eval()
 
 
 def index_clips(root):
-    # (split, dialogue, utterance) -> diaD_uttU.mp4
     index = {}
     for p in glob.glob(os.path.join(root, '**', '*.mp4'), recursive=True):
         name = os.path.basename(p)
@@ -82,7 +81,7 @@ def main():
         for utterance in videoIDs[dialogue]:
             path = index.get(clip_key(dialogue, utterance))
             v = extract_audio_features(path) if path else None
-            if v is None:   # a few MELD clips are missing or broken -> zero vector
+            if v is None:   # missing or broken clip
                 missing.append((dialogue, utterance))
                 v = np.zeros(1024, np.float32)
             rows.append(v)

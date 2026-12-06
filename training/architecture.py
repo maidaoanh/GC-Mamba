@@ -6,11 +6,11 @@ import torch.nn.functional as F
 # variant: (use graph, use mamba, g added to the lane input, g conditions delta/B/C, parallel streams)
 VARIANTS = {
     'gcond':    (True,  True,  True,  True,  False),   # GC-Mamba (proposed)
-    'gsel':     (True,  True,  False, True,  False),   # g only in the selection
-    'serial':   (True,  True,  True,  False, False),   # graph -> plain Mamba
-    'parallel': (True,  True,  False, False, True),    # graph and Mamba side by side
-    'graph':    (True,  False, False, False, False),   # R-GCN only
-    'mamba':    (False, True,  False, False, False),   # Bi-Mamba only
+    'gsel':     (True,  True,  False, True,  False),
+    'serial':   (True,  True,  True,  False, False),
+    'parallel': (True,  True,  False, False, True),
+    'graph':    (True,  False, False, False, False),
+    'mamba':    (False, True,  False, False, False),
 }
 
 
@@ -26,7 +26,6 @@ class RGCN(nn.Module):
 
     def forward(self, h, src, dst, rel, is_cross):
         n = h.shape[0]
-        # intra-modal edges weighted by angular similarity (MMGCN), cross-modal edges = 1
         hd = h.detach()
         cos = F.cosine_similarity(hd[src], hd[dst], dim=-1).clamp(-1 + 1e-6, 1 - 1e-6)
         w = torch.ones(src.shape[0], device=h.device, dtype=h.dtype)
@@ -34,7 +33,6 @@ class RGCN(nn.Module):
 
         hr = torch.einsum('nd,rdk->nrk', h, self.W)
         msg = hr[src, rel]
-        # mean over the neighbours of each (node, relation)
         key = dst * self.R + rel
         denom = torch.zeros(n * self.R, device=h.device, dtype=h.dtype).index_add_(0, key, w)
         coef = w / denom[key].clamp(min=1e-6)
@@ -62,7 +60,6 @@ def nodes_to_lanes(flat, node_index):
 
 # ----------------------------- Mamba -----------------------------
 class SelectiveScan(nn.Module):
-    """One direction of the selective SSM, step by step over the utterances of a dialogue."""
 
     def __init__(self, d_inner, d_state, d_cond, dt_min=1e-3, dt_max=1e-1):
         super().__init__()
@@ -76,10 +73,9 @@ class SelectiveScan(nn.Module):
         A = torch.arange(1, d_state + 1, dtype=torch.float32).repeat(d_inner, 1)
         self.A_log = nn.Parameter(torch.log(A))
         self.D = nn.Parameter(torch.ones(d_inner))
-        # columns of the condition holding g, and which of delta/B/C must not see g
         self.g_slice = None
         self.g_off_train = frozenset()
-        self.g_off_eval = frozenset()   # test-time probe
+        self.g_off_eval = frozenset()
 
     def get_params(self, c):
         p = self.x_proj(c)
@@ -109,13 +105,11 @@ class SelectiveScan(nn.Module):
 
 
 def reverse(x, rev_idx):
-    # reverse the valid part of every dialogue, padding stays at the end
     idx = rev_idx.view(*rev_idx.shape, *([1] * (x.dim() - 2))).expand_as(x)
     return torch.gather(x, 1, idx)
 
 
 class MambaLane(nn.Module):
-    """Bidirectional Mamba block over the utterances of one modality."""
 
     def __init__(self, d, d_state=16, d_conv=4, cond_on_graph=False, dropout=0.1):
         super().__init__()
@@ -126,7 +120,7 @@ class MambaLane(nn.Module):
         d_cond = d + (d if cond_on_graph else 0)
         self.fwd = SelectiveScan(d, d_state, d_cond)
         self.bwd = SelectiveScan(d, d_state, d_cond)
-        if cond_on_graph:   # cond = [conv(u) ; g]
+        if cond_on_graph:
             self.fwd.g_slice = self.bwd.g_slice = (d, 2 * d)
         self.out_proj = nn.Linear(d, d)
         self.drop = nn.Dropout(dropout)
@@ -175,7 +169,7 @@ class GCMamba(nn.Module):
         self.fusion = fusion
         self.max_speakers = max_speakers
         self.modality_dropout = modality_dropout
-        self.eval_mask_mods = frozenset()   # test-time probe: zero whole modalities
+        self.eval_mask_mods = frozenset()
         M = len(self.mods)
 
         self.proj = nn.ModuleDict({m: nn.Sequential(nn.Linear(D, d), nn.LayerNorm(d), nn.Dropout(dropout))
@@ -190,7 +184,7 @@ class GCMamba(nn.Module):
         for scan in self.scans():
             scan.g_off_train = frozenset({'delta', 'B', 'C'} - set(g_cond))
 
-        # fusion
+        # ---- Fusion ----
         self.fuse_gate = nn.Linear(M * d, M)
         if fusion == 'xattn':
             self.xattn = nn.ModuleDict({m: nn.MultiheadAttention(d, num_heads, dropout=dropout, batch_first=True)
@@ -199,7 +193,7 @@ class GCMamba(nn.Module):
         if fusion in ('concat', 'xattn'):
             self.fuse_cat = nn.Sequential(nn.Linear(M * d, d), nn.GELU(), nn.Dropout(dropout))
 
-        # one auxiliary classifier per modality + the main classifier
+        # ---- Classifiers ----
         self.aux = nn.ModuleDict({m: nn.Linear(d, num_classes) for m in self.mods})
         self.classifier = nn.Sequential(
             nn.Linear(d, d),
@@ -230,7 +224,7 @@ class GCMamba(nn.Module):
 
         H = {m: self.proj[m](batch['feats'][m]) for m in self.mods}
         if self.training and self.modality_dropout > 0:
-            # drop whole modalities of an utterance (never all of them)
+            # modality dropout
             B, L = mask.shape
             keep = torch.rand(B, L, len(self.mods), device=mask.device) >= self.modality_dropout
             none = ~keep.any(-1)
@@ -262,7 +256,6 @@ class GCMamba(nn.Module):
             H = {m: H[m] + Hg[m] for m in self.mods}
 
         if self.fusion == 'xattn':
-            # each modality attends to the other modalities over the whole dialogue
             pad = ~mask
             X = {}
             for m in self.mods:

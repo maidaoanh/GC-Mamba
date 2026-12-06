@@ -35,7 +35,6 @@ def print_model_parameters(model):
 
 
 def run_epoch(model, dataloader, optimizer=None, aux_lambda=0.0):
-    """One pass over a split. Training if an optimizer is given, otherwise evaluation."""
     train = optimizer is not None
     model.train(train)
     losses, preds, golds, probs = [], [], [], []
@@ -76,7 +75,6 @@ def run_epoch(model, dataloader, optimizer=None, aux_lambda=0.0):
 
 def train_and_evaluate(model, train_loader, val_loader, test_loader, num_epochs, lr=2e-4,
                        weight_decay=1e-4, patience=15, aux_lambda=0.0, save_path=None):
-    """The epoch with the best validation WF1 is kept (early stopping on validation)."""
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=num_epochs)
 
@@ -115,7 +113,6 @@ def model_prediction(model, dataloader):
 
 
 def run_probes(model, dataloader, modalities):
-    """Re-test the trained model with a modality removed, or with g hidden from delta / B / C."""
     cases = [('full', (), ())]
     cases += [(f'no_{m}', (m,), ()) for m in modalities]
     cases += [(f'only_{m}', tuple(o for o in modalities if o != m), ()) for m in modalities]
@@ -132,7 +129,7 @@ def run_probes(model, dataloader, modalities):
 
 
 def soft_vote(prob_list, y_true):
-    """Ensemble of several seeds: mean of the softmax probabilities, then argmax."""
+    """Soft voting over seeds."""
     y_pred = np.mean([np.array(p) for p in prob_list], 0).argmax(-1)
     return calculate_metrics(y_pred, y_true)
 

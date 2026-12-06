@@ -12,18 +12,19 @@ from tqdm import tqdm
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-DATA_PATH = "feature/IEMOCAP_features.pkl"          # MMGCN pickle: dialogue -> utterance ids
-WAV_ROOT = "/kaggle/input/iemocapfullrelease"       # IEMOCAP_full_release folder
+DATA_PATH = "feature/IEMOCAP_features.pkl"
+WAV_ROOT = "/kaggle/input/iemocapfullrelease"
 OUTPUT_PATH = "feature/IEMOCAP_wavlm_l6_12.npz"
 MODEL_NAME = "microsoft/wavlm-large"
-FIRST_LAYER, LAST_LAYER = 6, 12                     # hidden_states indices (0 = CNN output)
+FIRST_LAYER, LAST_LAYER = 6, 12
 MAX_SECONDS = 40
 
-# frozen model: WavLM never sees the emotion labels
+# ==================== Models ====================
 FEATURE_EXTRACTOR = AutoFeatureExtractor.from_pretrained(MODEL_NAME)
 AUDIO_MODEL = AutoModel.from_pretrained(MODEL_NAME).to(device).eval()
 
 
+# ==================== Utility Functions ====================
 def index_wavs(root):
     index = {}
     for p in glob.glob(os.path.join(root, '**', 'sentences', 'wav', '*', '*.wav'), recursive=True):
@@ -42,11 +43,11 @@ def extract_audio_features(wav_path):
     with torch.inference_mode():
         with torch.autocast(device.type, dtype=torch.float16, enabled=device.type == 'cuda'):
             hidden_states = AUDIO_MODEL(x, output_hidden_states=True).hidden_states
-    # mean over time for every layer, then mean over layers 6..12
     layers = [h[0].float().mean(0) for h in hidden_states[FIRST_LAYER:LAST_LAYER + 1]]
     return torch.stack(layers).mean(0).cpu().numpy()
 
 
+# ==================== Main ====================
 def main():
     videoIDs = pickle.load(open(DATA_PATH, 'rb'), encoding='latin1')[0]
     index = index_wavs(WAV_ROOT)

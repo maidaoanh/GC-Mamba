@@ -13,7 +13,6 @@ def get_relation(i, j, speakers):
 
 
 def num_relations(num_modalities):
-    # 5 relations per modality + 1 cross relation per modality pair (18 for audio/text/video)
     return NUM_INTRA_RELATIONS * num_modalities + num_modalities * (num_modalities - 1) // 2
 
 
@@ -23,12 +22,6 @@ def pair_index(a, b, m):
 
 
 def build_dialogue_graph(speakers, num_modalities, window_past=10, window_future=10):
-    """
-    Graph of one dialogue with N utterances and M modalities -> M*N nodes (node k*N + i).
-    Intra-modal edges: window of 10 past / 10 future utterances + self loop, typed by speaker
-    (same / other) and direction (past / future). Cross-modal edges link the M views of the
-    same utterance.
-    """
     n = len(speakers)
     src, dst, rel = [], [], []
     for k in range(num_modalities):

@@ -1,13 +1,3 @@
-"""
-Context-aware RoBERTa-large text features with 5-fold cross-fitting.
-
-Each utterance is encoded together with its dialogue context:
-    <s> past context </s></s> speaker: utterance </s></s> future context </s>
-The train dialogues are split into 5 folds. Encoder k is fine-tuned without fold k and exports
-the features of fold k only, so the ERC model never sees train features produced by an encoder
-that was trained on them. Valid / test features are the mean of the 5 encoders.
-Exported vector = mean of the <s> state over the last 4 layers (1024-d).
-"""
 import pickle
 import random
 import numpy as np
@@ -57,7 +47,6 @@ def load_dialogues():
 
 
 class ContextEncoder:
-    """Token ids of an utterance with its past / future context (nearest utterances first)."""
 
     def __init__(self, tokenizer, dialogues):
         self.tokenizer = tokenizer
@@ -208,10 +197,10 @@ def main():
         fit_ids = sorted(set(train_ids) - set(held_out))
         print(f"\nFold {k + 1}/{K_FOLDS}: fine-tune on {len(fit_ids)} dialogues, export {len(held_out)}")
         model = fine_tune(dialogues, encoder, pad_id, fit_ids, val_ids)
-        # out-of-fold features for the held-out train dialogues
+        # === Out-of-fold features (train) ===
         for v, x in export_features(model, dialogues, encoder, pad_id, held_out).items():
             features[v] = x.astype(np.float16)
-        # valid / test: mean of the K encoders
+        # === Valid / Test: mean of the K encoders ===
         for v, x in export_features(model, dialogues, encoder, pad_id, val_ids + test_ids).items():
             val_test[v] = val_test.get(v, 0) + x / K_FOLDS
         del model

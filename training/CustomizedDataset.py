@@ -11,12 +11,6 @@ MELD_LABELS = ['neutral', 'surprise', 'fear', 'sadness', 'joy', 'disgust', 'ange
 
 
 def load_erc_data(data_path, roberta_path, dataset_name, audio_path=None, text_path=None, feat_norm=True):
-    """
-    data_path    : MMGCN feature pickle (speakers, labels, audio, text, video of every dialogue)
-    roberta_path : COSMIC RoBERTa pickle, used for the train / valid / test split
-    audio_path   : npz {dialogue id: N x D} replacing the audio features (WavLM)
-    text_path    : npz {dialogue id: N x D} replacing the text features (context RoBERTa)
-    """
     with open(data_path, 'rb') as f:
         vids, spk, lab, text, audio, visual, _, train_vid, test_vid = pickle.load(f, encoding='latin1')[:9]
     with open(roberta_path, 'rb') as f:
@@ -35,7 +29,6 @@ def load_erc_data(data_path, roberta_path, dataset_name, audio_path=None, text_p
             'speakers': speakers,
             'labels': [int(x) for x in lab[v]],
             'audio': np.asarray(audio[v], dtype=np.float32),
-            # COSMIC RoBERTa: mean of the 4 layer features
             'text': np.mean([np.asarray(l[v], dtype=np.float32) for l in layers], 0),
             'video': np.asarray(visual[v], dtype=np.float32),
         }
@@ -67,7 +60,7 @@ def replace_features(dialogues, path, modality):
 
 
 def normalize_features(data, eps=1e-3):
-    # z-score every dimension with train statistics only
+    # train statistics only
     D = data['dialogues']
     for m in MODALITIES:
         x = np.concatenate([D[i][m] for i in data['train']], 0)
@@ -89,7 +82,6 @@ class CustomizedDataset(Dataset):
 
 
 class DialogueCollator:
-    """Pads a list of dialogues and batches their graphs (node ids are shifted per dialogue)."""
 
     def __init__(self, modalities=MODALITIES, window_past=10, window_future=10):
         self.modalities = modalities
@@ -122,7 +114,6 @@ class DialogueCollator:
             n = lens[b]
             batch['mask'][b, :n] = True
             batch['labels'][b, :n] = torch.tensor(d['labels'])
-            # speakers -> 0..S-1 in order of first appearance
             ids = {}
             batch['speakers'][b, :n] = torch.tensor([ids.setdefault(s, len(ids)) for s in d['speakers']])
             batch['rev_idx'][b, :n] = torch.arange(n - 1, -1, -1)
