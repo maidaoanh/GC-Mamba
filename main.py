@@ -19,6 +19,7 @@ if DATASET_NAME == "IEMOCAP":
     TEXT_PATH = "feature/IEMOCAP_text_crossfit.npz"
     LEARNING_RATE = 5e-4
     AUX_LAMBDA = 0.3
+    WINDOW = 10              # graph edges to utterances within +/- WINDOW
 else:
     DATA_PATH = "feature/MELD_features_raw1.pkl"
     ROBERTA_PATH = "feature/meld_features_roberta.pkl"
@@ -26,6 +27,7 @@ else:
     TEXT_PATH = "feature/MELD_text_crossfit.npz"
     LEARNING_RATE = 2e-4
     AUX_LAMBDA = 0.5
+    WINDOW = 4               # MELD dialogues are short; try 4 or 6 (10 = original setting)
 
 BATCH_SIZE = 16
 NUM_EPOCHS = 60
@@ -41,17 +43,18 @@ RUN_PROBES = True
 os.makedirs("saved_models", exist_ok=True)
 os.makedirs("results", exist_ok=True)
 os.makedirs("figure", exist_ok=True)
+TAG = f"{VARIANT}" if WINDOW == 10 else f"{VARIANT}_w{WINDOW}"
 
 data = load_erc_data(DATA_PATH, ROBERTA_PATH, DATASET_NAME, AUDIO_PATH, TEXT_PATH, feat_norm=True)
 train_dataset = CustomizedDataset(data, 'train')
 val_dataset = CustomizedDataset(data, 'valid')
 test_dataset = CustomizedDataset(data, 'test')
-collator = DialogueCollator(MODALITIES)
+collator = DialogueCollator(MODALITIES, window_past=WINDOW, window_future=WINDOW)
 in_dims = {m: train_dataset[0][1][m].shape[1] for m in MODALITIES}
 
 runs = []
 for seed in SEEDS:
-    print(f"\n========== {DATASET_NAME} | {VARIANT} | seed {seed} ==========")
+    print(f"\n========== {DATASET_NAME} | {VARIANT} | window {WINDOW} | seed {seed} ==========")
     set_seed(seed)
 
     def make_loader(dataset, shuffle):
@@ -75,7 +78,7 @@ for seed in SEEDS:
     ).to(device)
     print_model_parameters(model)
 
-    save_path = f"saved_models/{DATASET_NAME}_{VARIANT}_seed{seed}.pt"
+    save_path = f"saved_models/{DATASET_NAME}_{TAG}_seed{seed}.pt"
     best = train_and_evaluate(
         model=model,
         train_loader=train_loader,
@@ -97,7 +100,7 @@ for seed in SEEDS:
     runs.append(run)
 
     plot_confusion(best['test']['y_true'], best['test']['y_pred'], data['label_names'],
-                   f"{DATASET_NAME} - GC-Mamba (seed {seed})", f"figure/confusion_{DATASET_NAME}_{VARIANT}_seed{seed}.png")
+                   f"{DATASET_NAME} - GC-Mamba (seed {seed})", f"figure/confusion_{DATASET_NAME}_{TAG}_seed{seed}.png")
     print("=" * 50)
 
 # ---- summary over seeds ----
@@ -110,9 +113,9 @@ ens_wa, ens_ua, ens_mf1, ens_wf1 = soft_vote([r['test_prob'] for r in runs], run
 print(f"Soft-vote ensemble of {len(runs)} seeds - WA: {ens_wa:.2f}, UA: {ens_ua:.2f}, WF1: {ens_wf1:.2f}")
 print("=" * 50)
 
-with open(f"results/{DATASET_NAME}_{VARIANT}.json", "w") as f:
-    json.dump({'dataset': DATASET_NAME, 'variant': VARIANT, 'runs': runs,
+with open(f"results/{DATASET_NAME}_{TAG}.json", "w") as f:
+    json.dump({'dataset': DATASET_NAME, 'variant': VARIANT, 'window': WINDOW, 'runs': runs,
                'test_wf1_mean': float(np.mean([r['test']['wf1'] for r in runs])),
                'test_wf1_std': float(np.std([r['test']['wf1'] for r in runs])),
                'ensemble_wf1': ens_wf1}, f, indent=2)
-print(f"Results saved to results/{DATASET_NAME}_{VARIANT}.json")
+print(f"Results saved to results/{DATASET_NAME}_{TAG}.json")
