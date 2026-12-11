@@ -1,5 +1,7 @@
 import os
+import sys
 import json
+import argparse
 import numpy as np
 import torch
 from torch.utils.data import DataLoader
@@ -9,38 +11,70 @@ from training.architecture import GCMamba
 from training.graph_builder import num_relations
 from ultis import *
 
-DATASET_NAME = "IEMOCAP"     # "IEMOCAP" | "MELD"
-VARIANT = "gcond"            # gcond (GC-Mamba) | gsel | serial | parallel | graph | mamba
+# Defaults below are the settings used for the reported results; every one can be
+# changed from the command line, e.g.  python main.py --dataset MELD --variant gcond
+DATASET_DEFAULTS = {
+    "IEMOCAP": dict(data="IEMOCAP_features.pkl", roberta="iemocap_features_roberta.pkl",
+                    audio="IEMOCAP_wavlm_l6_12.npz", text="IEMOCAP_text_crossfit.npz",
+                    lr=5e-4, aux_lambda=0.3,
+                    window=10,          # graph edges to utterances within +/- window
+                    ema_decay=0.99),    # ~7 steps/epoch -> averages over ~15 epochs
+    "MELD": dict(data="MELD_features_raw1.pkl", roberta="meld_features_roberta.pkl",
+                 audio="MELD_wavlm_l6_12.npz", text="MELD_text_crossfit.npz",
+                 lr=2e-4, aux_lambda=0.5,
+                 window=6,              # MELD dialogues are short, so a smaller graph window
+                 ema_decay=0.999),      # ~65 steps/epoch -> averages over ~15 epochs
+}
+VARIANTS = ["gcond", "gsel", "serial", "parallel", "graph", "mamba"]
 
-if DATASET_NAME == "IEMOCAP":
-    DATA_PATH = "feature/IEMOCAP_features.pkl"
-    ROBERTA_PATH = "feature/iemocap_features_roberta.pkl"
-    AUDIO_PATH = "feature/IEMOCAP_wavlm_l6_12.npz"
-    TEXT_PATH = "feature/IEMOCAP_text_crossfit.npz"
-    LEARNING_RATE = 5e-4
-    AUX_LAMBDA = 0.3
-    WINDOW = 10              # graph edges to utterances within +/- WINDOW
-    EMA_DECAY = 0.99         # ~7 steps/epoch -> averages over ~15 epochs
-else:
-    DATA_PATH = "feature/MELD_features_raw1.pkl"
-    ROBERTA_PATH = "feature/meld_features_roberta.pkl"
-    AUDIO_PATH = "feature/MELD_wavlm_l6_12.npz"
-    TEXT_PATH = "feature/MELD_text_crossfit.npz"
-    LEARNING_RATE = 2e-4
-    AUX_LAMBDA = 0.5
-    WINDOW = 6               # MELD dialogues are short, so a smaller graph window
-    EMA_DECAY = 0.999        # ~65 steps/epoch -> averages over ~15 epochs
+parser = argparse.ArgumentParser(description="Train and test GC-Mamba")
+parser.add_argument("--dataset", default="IEMOCAP", choices=list(DATASET_DEFAULTS))
+parser.add_argument("--variant", default="gcond", choices=VARIANTS,
+                    help="gcond = GC-Mamba; the others are the ablation variants")
+parser.add_argument("--feature_dir", default="feature", help="folder with the feature files")
+parser.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2, 3, 4])
+parser.add_argument("--epochs", type=int, default=60)
+parser.add_argument("--patience", type=int, default=15)
+parser.add_argument("--batch_size", type=int, default=16)
+parser.add_argument("--lr", type=float, default=None, help="default: 5e-4 IEMOCAP, 2e-4 MELD")
+parser.add_argument("--aux_lambda", type=float, default=None, help="default: 0.3 IEMOCAP, 0.5 MELD")
+parser.add_argument("--window", type=int, default=None, help="default: 10 IEMOCAP, 6 MELD")
+parser.add_argument("--ema_decay", type=float, default=None,
+                    help="default: 0.99 IEMOCAP, 0.999 MELD; 0 turns EMA off")
+parser.add_argument("--hidden_dim", type=int, default=128)
+parser.add_argument("--layers", type=int, default=2)
+parser.add_argument("--dropout", type=float, default=0.4)
+parser.add_argument("--modality_dropout", type=float, default=0.3)
+parser.add_argument("--weight_decay", type=float, default=1e-4)
+parser.add_argument("--no_probes", action="store_true", help="skip the modality / graph-state probes")
+args = parser.parse_args()
 
-BATCH_SIZE = 16
-NUM_EPOCHS = 60
-PATIENCE = 15
-WEIGHT_DECAY = 1e-4
-HIDDEN_DIM = 128
-NUM_LAYERS = 2
-DROPOUT = 0.4
-MODALITY_DROPOUT = 0.3
-SEEDS = [0, 1, 2, 3, 4]
-RUN_PROBES = True
+cfg = DATASET_DEFAULTS[args.dataset]
+DATASET_NAME = args.dataset
+VARIANT = args.variant
+DATA_PATH = os.path.join(args.feature_dir, cfg["data"])
+ROBERTA_PATH = os.path.join(args.feature_dir, cfg["roberta"])
+AUDIO_PATH = os.path.join(args.feature_dir, cfg["audio"])
+TEXT_PATH = os.path.join(args.feature_dir, cfg["text"])
+LEARNING_RATE = cfg["lr"] if args.lr is None else args.lr
+AUX_LAMBDA = cfg["aux_lambda"] if args.aux_lambda is None else args.aux_lambda
+WINDOW = cfg["window"] if args.window is None else args.window
+EMA_DECAY = cfg["ema_decay"] if args.ema_decay is None else args.ema_decay
+BATCH_SIZE = args.batch_size
+NUM_EPOCHS = args.epochs
+PATIENCE = args.patience
+WEIGHT_DECAY = args.weight_decay
+HIDDEN_DIM = args.hidden_dim
+NUM_LAYERS = args.layers
+DROPOUT = args.dropout
+MODALITY_DROPOUT = args.modality_dropout
+SEEDS = args.seeds
+RUN_PROBES = not args.no_probes
+
+missing = [p for p in (DATA_PATH, ROBERTA_PATH, AUDIO_PATH, TEXT_PATH) if not os.path.isfile(p)]
+if missing:
+    sys.exit("Missing feature files:\n  " + "\n  ".join(missing) +
+             "\nSee feature/README.md for where to download or how to build them.")
 
 os.makedirs("saved_models", exist_ok=True)
 os.makedirs("results", exist_ok=True)

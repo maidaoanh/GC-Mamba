@@ -3,6 +3,7 @@ warnings.filterwarnings('ignore')
 
 import os
 import glob
+import argparse
 import pickle
 import numpy as np
 import soundfile as sf
@@ -12,9 +13,16 @@ from tqdm import tqdm
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-DATA_PATH = "feature/IEMOCAP_features.pkl"
-WAV_ROOT = "/kaggle/input/iemocapfullrelease"
-OUTPUT_PATH = "feature/IEMOCAP_wavlm_l6_12.npz"
+parser = argparse.ArgumentParser(description="Frozen WavLM-Large features (layers 6-12) for IEMOCAP")
+parser.add_argument("--wav_root", required=True,
+                    help="IEMOCAP_full_release folder (contains Session1/sentences/wav/...)")
+parser.add_argument("--data", default="feature/IEMOCAP_features.pkl")
+parser.add_argument("--output", default="feature/IEMOCAP_wavlm_l6_12.npz")
+args = parser.parse_args()
+
+DATA_PATH = args.data
+WAV_ROOT = args.wav_root
+OUTPUT_PATH = args.output
 MODEL_NAME = "microsoft/wavlm-large"
 FIRST_LAYER, LAST_LAYER = 6, 12
 MAX_SECONDS = 40

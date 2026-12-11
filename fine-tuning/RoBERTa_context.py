@@ -1,3 +1,4 @@
+import argparse
 import pickle
 import random
 import numpy as np
@@ -8,7 +9,9 @@ from transformers import AutoTokenizer, AutoModel, get_linear_schedule_with_warm
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-DATASET_NAME = "IEMOCAP"     # "IEMOCAP" | "MELD"
+parser = argparse.ArgumentParser(description="Cross-fitted context-aware RoBERTa-large text features")
+parser.add_argument("--dataset", default="IEMOCAP", choices=["IEMOCAP", "MELD"])
+DATASET_NAME = parser.parse_args().dataset
 if DATASET_NAME == "IEMOCAP":
     DATA_PATH = "feature/IEMOCAP_features.pkl"
     ROBERTA_PATH = "feature/iemocap_features_roberta.pkl"

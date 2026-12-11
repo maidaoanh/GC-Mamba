@@ -3,6 +3,7 @@ warnings.filterwarnings('ignore')
 
 import os
 import re
+import argparse
 import glob
 import pickle
 import subprocess
@@ -13,9 +14,16 @@ from tqdm import tqdm
 
 device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-DATA_PATH = "feature/MELD_features_raw1.pkl"
-RAW_ROOT = "/kaggle/input/meld-dataset"
-OUTPUT_PATH = "feature/MELD_wavlm_l6_12.npz"
+parser = argparse.ArgumentParser(description="Frozen WavLM-Large features (layers 6-12) for MELD")
+parser.add_argument("--raw_root", required=True,
+                    help="MELD.Raw folder with the train / dev / test mp4 clips")
+parser.add_argument("--data", default="feature/MELD_features_raw1.pkl")
+parser.add_argument("--output", default="feature/MELD_wavlm_l6_12.npz")
+args = parser.parse_args()
+
+DATA_PATH = args.data
+RAW_ROOT = args.raw_root
+OUTPUT_PATH = args.output
 MODEL_NAME = "microsoft/wavlm-large"
 FIRST_LAYER, LAST_LAYER = 6, 12
 MAX_SECONDS = 30
