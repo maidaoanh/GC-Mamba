@@ -18,12 +18,14 @@ DATASET_DEFAULTS = {
                     audio="IEMOCAP_wavlm_l6_12.npz", text="IEMOCAP_text_crossfit.npz",
                     lr=5e-4, aux_lambda=0.3,
                     window=10,          # graph edges to utterances within +/- window
-                    ema_decay=0.99),    # ~7 steps/epoch -> averages over ~15 epochs
+                    ema_decay=0.99,     # ~7 steps/epoch -> averages over ~15 epochs
+                    hidden_dim=128),
     "MELD": dict(data="MELD_features_raw1.pkl", roberta="meld_features_roberta.pkl",
                  audio="MELD_wavlm_l6_12.npz", text="MELD_text_crossfit.npz",
                  lr=2e-4, aux_lambda=0.5,
                  window=6,              # MELD dialogues are short, so a smaller graph window
-                 ema_decay=0.999),      # ~65 steps/epoch -> averages over ~15 epochs
+                 ema_decay=0.999,       # ~65 steps/epoch -> averages over ~15 epochs
+                 hidden_dim=256),       # ~10x more training dialogues than IEMOCAP
 }
 VARIANTS = ["gcond", "gsel", "serial", "parallel", "graph", "mamba"]
 
@@ -41,7 +43,7 @@ parser.add_argument("--aux_lambda", type=float, default=None, help="default: 0.3
 parser.add_argument("--window", type=int, default=None, help="default: 10 IEMOCAP, 6 MELD")
 parser.add_argument("--ema_decay", type=float, default=None,
                     help="default: 0.99 IEMOCAP, 0.999 MELD; 0 turns EMA off")
-parser.add_argument("--hidden_dim", type=int, default=128)
+parser.add_argument("--hidden_dim", type=int, default=None, help="default: 128 IEMOCAP, 256 MELD")
 parser.add_argument("--layers", type=int, default=2)
 parser.add_argument("--dropout", type=float, default=0.4)
 parser.add_argument("--modality_dropout", type=float, default=0.3)
@@ -64,7 +66,7 @@ BATCH_SIZE = args.batch_size
 NUM_EPOCHS = args.epochs
 PATIENCE = args.patience
 WEIGHT_DECAY = args.weight_decay
-HIDDEN_DIM = args.hidden_dim
+HIDDEN_DIM = cfg["hidden_dim"] if args.hidden_dim is None else args.hidden_dim
 NUM_LAYERS = args.layers
 DROPOUT = args.dropout
 MODALITY_DROPOUT = args.modality_dropout
