@@ -34,7 +34,7 @@ def print_model_parameters(model):
     print(f"Trainable Parameters: {trainable_params}")
 
 
-def run_epoch(model, dataloader, optimizer=None, aux_lambda=0.0):
+def run_epoch(model, dataloader, optimizer=None, aux_lambda=0.0, ema=None):
     train = optimizer is not None
     model.train(train)
     losses, preds, golds, probs = [], [], [], []
@@ -56,6 +56,8 @@ def run_epoch(model, dataloader, optimizer=None, aux_lambda=0.0):
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
                 optimizer.step()
+                if ema is not None:
+                    ema.update_parameters(model)
 
             losses.append(loss.item())
             preds.append(out['logits'][valid].argmax(-1).cpu())
@@ -74,21 +76,29 @@ def run_epoch(model, dataloader, optimizer=None, aux_lambda=0.0):
 
 
 def train_and_evaluate(model, train_loader, val_loader, test_loader, num_epochs, lr=2e-4,
-                       weight_decay=1e-4, patience=15, aux_lambda=0.0, save_path=None):
+                       weight_decay=1e-4, patience=15, aux_lambda=0.0, ema_decay=0.0, save_path=None):
     optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=num_epochs)
 
+    # Exponential moving average of the weights, updated after every optimizer step.
+    # Validation, test and the saved checkpoint use the averaged weights.
+    ema = None
+    if ema_decay > 0:
+        from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
+        ema = AveragedModel(model, multi_avg_fn=get_ema_multi_avg_fn(ema_decay), use_buffers=True)
+    eval_model = ema.module if ema is not None else model
+
     best, best_state, bad = None, None, 0
     for epoch in range(1, num_epochs + 1):
-        train_res = run_epoch(model, train_loader, optimizer, aux_lambda)
-        val_res = run_epoch(model, val_loader)
-        test_res = run_epoch(model, test_loader)
+        train_res = run_epoch(model, train_loader, optimizer, aux_lambda, ema)
+        val_res = run_epoch(eval_model, val_loader)
+        test_res = run_epoch(eval_model, test_loader)
         scheduler.step()
 
         improved = best is None or val_res['wf1'] > best['valid']['wf1']
         if improved:
             best = {'epoch': epoch, 'valid': val_res, 'test': test_res}
-            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+            best_state = {k: v.detach().cpu().clone() for k, v in eval_model.state_dict().items()}
             bad = 0
             if save_path:
                 torch.save(best_state, save_path)

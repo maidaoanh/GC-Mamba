@@ -20,6 +20,7 @@ if DATASET_NAME == "IEMOCAP":
     LEARNING_RATE = 5e-4
     AUX_LAMBDA = 0.3
     WINDOW = 10              # graph edges to utterances within +/- WINDOW
+    EMA_DECAY = 0.99         # ~7 steps/epoch -> averages over ~15 epochs
 else:
     DATA_PATH = "feature/MELD_features_raw1.pkl"
     ROBERTA_PATH = "feature/meld_features_roberta.pkl"
@@ -27,7 +28,8 @@ else:
     TEXT_PATH = "feature/MELD_text_crossfit.npz"
     LEARNING_RATE = 2e-4
     AUX_LAMBDA = 0.5
-    WINDOW = 4               # MELD dialogues are short; try 4 or 6 (10 = original setting)
+    WINDOW = 6               # MELD dialogues are short, so a smaller graph window
+    EMA_DECAY = 0.999        # ~65 steps/epoch -> averages over ~15 epochs
 
 BATCH_SIZE = 16
 NUM_EPOCHS = 60
@@ -43,7 +45,7 @@ RUN_PROBES = True
 os.makedirs("saved_models", exist_ok=True)
 os.makedirs("results", exist_ok=True)
 os.makedirs("figure", exist_ok=True)
-TAG = f"{VARIANT}" if WINDOW == 10 else f"{VARIANT}_w{WINDOW}"
+TAG = VARIANT
 
 data = load_erc_data(DATA_PATH, ROBERTA_PATH, DATASET_NAME, AUDIO_PATH, TEXT_PATH, feat_norm=True)
 train_dataset = CustomizedDataset(data, 'train')
@@ -89,6 +91,7 @@ for seed in SEEDS:
         weight_decay=WEIGHT_DECAY,
         patience=PATIENCE,
         aux_lambda=AUX_LAMBDA,
+        ema_decay=EMA_DECAY,
         save_path=save_path
     )
 
@@ -114,7 +117,7 @@ print(f"Soft-vote ensemble of {len(runs)} seeds - WA: {ens_wa:.2f}, UA: {ens_ua:
 print("=" * 50)
 
 with open(f"results/{DATASET_NAME}_{TAG}.json", "w") as f:
-    json.dump({'dataset': DATASET_NAME, 'variant': VARIANT, 'window': WINDOW, 'runs': runs,
+    json.dump({'dataset': DATASET_NAME, 'variant': VARIANT, 'window': WINDOW, 'ema_decay': EMA_DECAY, 'runs': runs,
                'test_wf1_mean': float(np.mean([r['test']['wf1'] for r in runs])),
                'test_wf1_std': float(np.std([r['test']['wf1'] for r in runs])),
                'ensemble_wf1': ens_wf1}, f, indent=2)
