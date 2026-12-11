@@ -74,7 +74,8 @@ RUN_PROBES = not args.no_probes
 missing = [p for p in (DATA_PATH, ROBERTA_PATH, AUDIO_PATH, TEXT_PATH) if not os.path.isfile(p)]
 if missing:
     sys.exit("Missing feature files:\n  " + "\n  ".join(missing) +
-             "\nSee feature/README.md for where to download or how to build them.")
+             "\nPut them in --feature_dir (default: feature/); the audio and text features are built with "
+             "feature_extract/ and fine-tuning/RoBERTa_context.py.")
 
 os.makedirs("saved_models", exist_ok=True)
 os.makedirs("results", exist_ok=True)
